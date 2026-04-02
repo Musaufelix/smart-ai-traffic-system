@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Smart AI Traffic System – Dashboard</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --green: #22c55e;
+      --yellow: #eab308;
+      --red: #ef4444;
+      --accent: #38bdf8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      min-height: 100vh;
+      padding: 2rem;
+    }
+
+    header {
+      text-align: center;
+      margin-bottom: 2rem;
+    }
+    header h1 { font-size: 1.8rem; color: var(--accent); }
+    header p  { color: var(--muted); margin-top: 0.25rem; font-size: 0.9rem; }
+
+    /* ── Signal cards ─────────────────────────────── */
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 1.25rem;
+      margin-bottom: 2.5rem;
+    }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+      text-align: center;
+      position: relative;
+      overflow: hidden;
+    }
+    .card::before {
+      content: '';
+      position: absolute;
+      top: 0; left: 0; right: 0;
+      height: 4px;
+    }
+    .card.GREEN::before  { background: var(--green); }
+    .card.YELLOW::before { background: var(--yellow); }
+    .card.RED::before    { background: var(--red); }
+
+    .card .lane-name {
+      font-size: 1.1rem;
+      font-weight: 600;
+      text-transform: capitalize;
+      margin-bottom: 0.75rem;
+    }
+
+    .signal-dot {
+      width: 48px; height: 48px;
+      border-radius: 50%;
+      margin: 0 auto 0.75rem;
+      box-shadow: 0 0 16px 4px rgba(0,0,0,0.4);
+    }
+    .GREEN  .signal-dot { background: var(--green);  box-shadow: 0 0 16px 6px rgba(34,197,94,0.5); }
+    .YELLOW .signal-dot { background: var(--yellow); box-shadow: 0 0 16px 6px rgba(234,179,8,0.5); }
+    .RED    .signal-dot { background: var(--red);    box-shadow: 0 0 16px 6px rgba(239,68,68,0.5); }
+
+    .card .stat { font-size: 0.82rem; color: var(--muted); margin-top: 0.3rem; }
+    .card .stat span { color: var(--text); font-weight: 600; }
+
+    /* ── Chart section ────────────────────────────── */
+    .chart-section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 1.5rem;
+    }
+    .chart-section h2 {
+      font-size: 1rem;
+      color: var(--accent);
+      margin-bottom: 1rem;
+    }
+    canvas { max-height: 300px; }
+
+    footer {
+      text-align: center;
+      color: var(--muted);
+      font-size: 0.78rem;
+      margin-top: 2rem;
+    }
+  </style>
+  <meta http-equiv="refresh" content="{{ refresh_interval }}" />
+</head>
+<body>
+
+<header>
+  <h1>🚦 Smart AI Traffic System</h1>
+  <p>Real-time adaptive signal control · auto-refresh every {{ refresh_interval }}s</p>
+</header>
+
+<!-- Signal state cards -->
+<div class="grid">
+  {% for lane in lanes %}
+  {% set s = lane_states[lane] %}
+  <div class="card {{ s.state }}">
+    <div class="lane-name">{{ lane }}</div>
+    <div class="signal-dot"></div>
+    <div class="stat">State: <span>{{ s.state }}</span></div>
+    <div class="stat">Vehicles: <span>{{ s.vehicle_count }}</span></div>
+    <div class="stat">Green time: <span>{{ "%.1f"|format(s.green_time) }}s</span></div>
+    <div class="stat">Cycle: <span>#{{ s.cycle }}</span></div>
+  </div>
+  {% endfor %}
+</div>
+
+<!-- Historical vehicle-count chart -->
+<div class="chart-section">
+  <h2>Vehicle counts over last 60 cycles</h2>
+  <canvas id="trafficChart"></canvas>
+</div>
+
+<footer>
+  Smart AI Traffic System &mdash; powered by OpenCV &amp; Flask &mdash;
+  <a href="/api/status" style="color: var(--accent);">/api/status</a> ·
+  <a href="/api/history" style="color: var(--accent);">/api/history</a>
+</footer>
+
+<script>
+  const COLORS = {
+    north: '#38bdf8',
+    south: '#a78bfa',
+    east:  '#fb923c',
+    west:  '#4ade80',
+  };
+
+  async function loadChart() {
+    const resp = await fetch('/api/history');
+    const data = await resp.json();
+    if (!data.length) return;
+
+    const labels = data.map(d => `#${d.cycle}`);
+    const lanes  = ['north','south','east','west'];
+
+    const datasets = lanes.map(lane => ({
+      label: lane.charAt(0).toUpperCase() + lane.slice(1),
+      data: data.map(d => d[lane]),
+      borderColor: COLORS[lane],
+      backgroundColor: COLORS[lane] + '33',
+      tension: 0.3,
+      fill: false,
+      pointRadius: 2,
+    }));
+
+    new Chart(document.getElementById('trafficChart'), {
+      type: 'line',
+      data: { labels, datasets },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: '#e2e8f0' } } },
+        scales: {
+          x: { ticks: { color: '#94a3b8' }, grid: { color: '#1e293b' } },
+          y: { ticks: { color: '#94a3b8' }, grid: { color: '#334155' }, beginAtZero: true },
+        },
+      },
+    });
+  }
+
+  loadChart();
+</script>
+</body>
+</html>
